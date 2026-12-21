@@ -27,6 +27,13 @@ from ..config import TrainConfig
 logger = get_logger(__name__)
 
 
+def get_wandb_tracker(accelerator: Accelerator):
+    """The W&B tracker, or None when logging elsewhere (get_tracker raises if it is absent)."""
+    if not any(tracker.name == "wandb" for tracker in accelerator.trackers):
+        return None
+    return accelerator.get_tracker("wandb")
+
+
 def maybe_cleanup_wandb_cache(args: TrainConfig):
     if not args.checkpoint.cleanup_wandb_cache_before_save:
         return
@@ -112,7 +119,7 @@ def maybe_save_checkpoint(model, accelerator: Accelerator, args: TrainConfig, sh
             unwrapped_model.save_pretrained(lora_output_dir)
             save_lora_checkpoint_metadata(lora_output_dir, args)
 
-        wandb_tracker = accelerator.get_tracker("wandb")
+        wandb_tracker = get_wandb_tracker(accelerator)
         if wandb_tracker is not None:
             art = wandb.Artifact(
                 f"osuT5-{wandb.run.id}",
@@ -455,7 +462,7 @@ def train_profiling(
 
     def on_trace_ready(trace):
         tensorboard_trace_handler(trace)
-        wandb_tracker = accelerator.get_tracker("wandb")
+        wandb_tracker = get_wandb_tracker(accelerator)
         if wandb_tracker is not None:
             wandb.save(glob.glob(f"./profiler_logs/*.pt.trace.json")[0], base_path="profiler_logs")
 
