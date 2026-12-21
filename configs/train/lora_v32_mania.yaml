@@ -1,0 +1,72 @@
+# LoRA fine-tune of the V32 osu!mania checkpoint on ranked mania maps.
+# Streams the "compressed" subset of project-riz/osu-beatmaps (74 shards) and keeps only mania.
+# Sized for one 40-80 GB GPU (Colab Pro A100). On a 16 GB GPU use optim.batch_size=4 optim.grad_acc=16.
+#
+#   python osuT5/train.py -cn lora_v32_mania
+#   python osuT5/train.py -cn lora_v32_mania checkpoint_path=<run dir>/checkpoints/checkpoint_N   # resume
+defaults:
+  - v32
+  - _self_
+
+compile: false                 # torch.compile adds minutes of startup; enable for long runs
+mixed_precision: 'bf16'        # A100/L4/RTX 30xx+; use 'fp16' on a T4
+attn_implementation: 'sdpa'
+enable_lora: true
+
+pretrained_path: "OliBomby/Mapperatorinator-v32"
+pretrained_gamemode: 3         # start from the mania checkpoint (gamemode=3 subfolder)
+
+data:
+  dataset_type: "web"
+  train_dataset_path: "project-riz/osu-beatmaps"
+  test_dataset_path: "project-riz/osu-beatmaps"
+  dataset_subset: "compressed"
+  train_dataset_start: 0
+  train_dataset_end: 72
+  test_dataset_start: 72
+  test_dataset_end: 74
+  gamemodes: [3]
+  ranked_statuses: [1, 2]      # ranked + approved; add 4 for loved
+  train_dataset_streaming: true
+  test_dataset_streaming: true
+
+dataloader:
+  num_workers: 4
+  drop_last: true
+  balancer_buffer_size: 0      # only one gamemode, nothing to balance
+
+optim:
+  name: muon
+  base_lr: 0.0004
+  base_lr_2: 0.0001
+  batch_size: 16
+  grad_acc: 4                  # effective batch 64
+  total_steps: 3000
+  warmup_steps: 0
+  sustain_steps: 0
+  weight_decay: 0.01
+  lr_scheduler: cosine
+  final_cosine: 0
+
+eval:
+  every_steps: 500
+  steps: 50
+
+checkpoint:
+  every_steps: 250             # frequent saves so a disconnect loses little
+  local_total_limit: 3
+
+logging:
+  log_with: 'tensorboard'      # no account needed; set to 'wandb' after `wandb login` if you prefer
+  every_steps: 10
+
+lora:
+  r: 64
+  lora_alpha: 128
+  target_modules: ['Wq', 'Wkv', 'Wqkv', 'Wo']
+  lora_dropout: 0.05
+  bias: "none"
+  init_lora_weights: "pissa"
+
+lora_metadata:
+  ckpt_subfolders: ["gamemode=3"]  # only apply this LoRA to the mania checkpoint
